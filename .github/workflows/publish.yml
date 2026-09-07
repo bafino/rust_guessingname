@@ -1,0 +1,79 @@
+name: Publish crate
+
+on:
+  push:
+    tags:
+      - "*-v*"
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Package crate
+        run: cargo package --allow-dirty
+
+      - name: Get crate name/version
+        id: meta
+        run: |
+          NAME=$(cargo metadata --no-deps --format-version=1 | jq -r '.packages[0].name')
+          VERSION=$(cargo metadata --no-deps --format-version=1 | jq -r '.packages[0].version')
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Compute checksum
+        id: cksum
+        run: |
+          FILE="target/package/${{ steps.meta.outputs.name }}-${{ steps.meta.outputs.version }}.crate"
+          echo "sha=$(sha256sum "$FILE" | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Create GitHub Release + upload .crate
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          files: target/package/${{ steps.meta.outputs.name }}-${{ steps.meta.outputs.version }}.crate
+
+      - name: Checkout index repo
+        uses: actions/checkout@v4
+        with:
+          repository: bafino/cargo-registry
+          token: ${{ secrets.INDEX_REPO_TOKEN }}
+          path: index-repo
+
+      - name: Update index entry
+        run: |
+          NAME="${{ steps.meta.outputs.name }}"
+          VERSION="${{ steps.meta.outputs.version }}"
+          CKSUM="${{ steps.cksum.outputs.sha }}"
+          LEN=${#NAME}
+
+          if [ "$LEN" -eq 1 ]; then
+            P="1"
+          elif [ "$LEN" -eq 2 ]; then
+            P="2"
+          elif [ "$LEN" -eq 3 ]; then
+            P="3/${NAME:0:1}"
+          else
+            P="${NAME:0:2}/${NAME:2:2}"
+          fi
+
+          mkdir -p "index-repo/$P"
+
+          jq -nc --arg name "$NAME" --arg vers "$VERSION" --arg cksum "$CKSUM" \
+            '{name:$name,vers:$vers,deps:[],cksum:$cksum,features:{},yanked:false}' \
+            >> "index-repo/$P/$NAME"
+
+      - name: Commit and push index
+        run: |
+          cd index-repo
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add .
+          git commit -m "Add ${{ steps.meta.outputs.name }} v${{ steps.meta.outputs.version }}"
+          git push
