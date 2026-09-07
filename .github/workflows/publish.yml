@@ -42,7 +42,7 @@ jobs:
       - name: Checkout index repo
         uses: actions/checkout@v4
         with:
-          repository: bafino/cargo-registry
+          repository: bafino/cargo-index
           token: ${{ secrets.INDEX_REPO_TOKEN }}
           path: index-repo
 
