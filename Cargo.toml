@@ -2,7 +2,7 @@
 name = "rust_guessingname"
 version = "0.1.0"
 edition = "2024"
-publish = ["beginner_projects_my_cloudsmith_reg"]
+publish = false
 
 [dependencies]
 rand = "0.8.5"
